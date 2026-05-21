@@ -8,4 +8,18 @@ dependencies = []
 [dependency-groups]
 dev = [
     "pytest>=8.0",
+    "pylint>=3.0",
+    "pre-commit>=3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.pylint.format]
+max-line-length = 120
+
+[tool.pylint.messages_control]
+disable = [
+    "missing-function-docstring",
+    "missing-class-docstring",
 ]

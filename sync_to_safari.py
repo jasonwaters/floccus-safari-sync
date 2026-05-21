@@ -91,7 +91,7 @@ def _load_floccus_export_config() -> WebDavConfig:
             "create a .env file, or export your floccus config as floccus.export.json. "
             "See .env.example for a template."
         )
-    with open(config_file) as f:
+    with open(config_file, encoding="utf-8") as f:
         profiles = json.load(f)
     for profile in profiles:
         if profile.get("type") == "webdav":
@@ -305,7 +305,7 @@ def main() -> None:
     print("Step 2/3 — Writing bookmarks (Safari stays open)...")
     new_plist = build_plist(items, reading_list)
     with open(SAFARI_PLIST, "wb") as f:
-        plistlib.dump(new_plist, f, fmt=plistlib.FMT_BINARY)
+        plistlib.dump(new_plist, f, fmt=plistlib.FMT_BINARY)  # pylint: disable=no-member
 
     print("Step 3/3 — Nudging Safari to acknowledge the updated bookmarks...")
     nudge_safari()

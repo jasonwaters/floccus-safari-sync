@@ -3,13 +3,9 @@ Tests for sync_to_safari.py
 
 Run with:  uv run pytest tests/
 """
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 from sync_to_safari import (
-    _find_element_title,
     _to_node,
     build_plist,
     count_bookmarks,
@@ -133,9 +129,9 @@ class TestBuildPlist(unittest.TestCase):
 
     def test_bookmarks_bar_children_are_inlined(self):
         items = [self._folder("Bookmarks Bar", [self._bookmark("Home", "https://home.com")])]
-        bar = self._get_container(build_plist(items), "BookmarksBar")
-        self.assertEqual(len(bar["Children"]), 1)
-        self.assertEqual(bar["Children"][0]["URLString"], "https://home.com")
+        bookmarks_bar = self._get_container(build_plist(items), "BookmarksBar")
+        self.assertEqual(len(bookmarks_bar["Children"]), 1)
+        self.assertEqual(bookmarks_bar["Children"][0]["URLString"], "https://home.com")
 
     def test_bookmarks_menu_children_are_inlined(self):
         items = [self._folder("Bookmarks Menu", [self._bookmark()])]
