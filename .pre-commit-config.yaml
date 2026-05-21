@@ -1,0 +1,18 @@
+repos:
+  - repo: local
+    hooks:
+      - id: pylint
+        name: pylint
+        entry: pylint
+        language: python
+        pass_filenames: false
+        args: [sync_to_safari.py, tests/test_sync.py]
+        additional_dependencies: ["pylint>=3.0"]
+
+      - id: pytest
+        name: pytest
+        entry: pytest
+        language: python
+        pass_filenames: false
+        args: [tests/]
+        additional_dependencies: ["pytest>=8.0"]
