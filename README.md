@@ -1,16 +1,18 @@
-# bookmarks-to-safari
+# floccus-safari-sync
 
-Syncs bookmarks from a [floccus](https://floccus.org/) WebDAV source into Safari, with iCloud propagating the result to all Safari devices (iPhone, iPad, other Macs).
+> **One-way sync only.** This tool replaces all Safari bookmarks on every run. Bookmarks added or changed directly in Safari will be overwritten on the next sync. Think of Safari as a read-only mirror of your floccus source.
+
+Syncs bookmarks from a [floccus](https://floccus.org/) WebDAV source into Safari, with iCloud propagating the result to all your Safari devices (iPhone, iPad, other Macs).
 
 floccus keeps Chrome, Firefox, and other browsers in sync via a shared XBEL file on WebDAV. Safari is not supported by floccus. This script bridges that gap.
 
 ## How it works
 
-1. Reads connection details from `floccus.export.json` (the file floccus exports from its settings)
-2. Fetches `bookmarks.xbel` from the WebDAV server over HTTP Basic Auth
+1. Reads WebDAV connection details from a `.env` file, environment variables, or `floccus.export.json`
+2. Fetches `bookmarks.xbel` from your WebDAV server over HTTP Basic Auth
 3. Parses the XBEL and converts it to Safari's binary `Bookmarks.plist` format
-4. Writes the plist **while Safari is already running** — this is the key: Safari detects the file change as a local edit and pushes it to iCloud rather than pulling from iCloud
-5. Calls `show bookmarks` (the only Safari AppleScript command remaining) to nudge Safari into acknowledging the update
+4. Writes the plist **while Safari is already running** — Safari detects the change as a local edit and pushes it to iCloud rather than pulling from iCloud
+5. Calls `show bookmarks` (the only Safari AppleScript command remaining in modern macOS) to nudge Safari into acknowledging the update
 
 iCloud then syncs the new bookmarks to all your Safari devices.
 
@@ -30,12 +32,41 @@ floccus separator bookmarks (`separator.floccus.org`) are silently skipped — S
 
 - macOS with Safari
 - [uv](https://docs.astral.sh/uv/) — `curl -LsSf https://astral.sh/uv/install.sh | sh`
-- A running floccus WebDAV sync (the script reads `floccus.export.json` for connection details)
+- A floccus WebDAV sync set up in your browser (see [floccus.org](https://floccus.org/))
+
+## Configuration
+
+Choose one of two options:
+
+### Option A: `.env` file (recommended for new setups)
+
+Copy `.env.example` to `.env` and fill in your values:
+
+```bash
+cp .env.example .env
+```
+
+```dotenv
+WEBDAV_URL=https://your-webdav-server.example.com/bookmarks
+WEBDAV_USERNAME=your-username
+WEBDAV_PASSWORD=your-password
+# WEBDAV_BOOKMARK_FILE=bookmarks.xbel  # optional, default: bookmarks.xbel
+```
+
+### Option B: `floccus.export.json` (for existing floccus users)
+
+Export your floccus sync config directly from the browser extension:
+
+> floccus Settings → Export → save as `floccus.export.json` in this directory
+
+The script will detect and use this file automatically.
+
+**Keep both files private — they contain credentials. Neither is committed to version control.**
 
 ## Setup
 
-1. Export your floccus sync config: floccus Settings → Export → save as `floccus.export.json` in this directory
-2. Make the script executable:
+1. Configure credentials (see above)
+2. Make the scripts executable:
    ```bash
    chmod +x sync_to_safari.py run.sh
    ```
@@ -46,16 +77,28 @@ floccus separator bookmarks (`separator.floccus.org`) are silently skipped — S
 
 ## Scheduling (daily at 9 AM)
 
-```bash
-cp com.waters.bookmarks-to-safari.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.waters.bookmarks-to-safari.plist
-```
+1. Copy and rename the launchd plist, substituting your macOS username (`echo $USER`):
+   ```bash
+   cp com.user.floccus-safari-sync.plist com.$(whoami).floccus-safari-sync.plist
+   ```
+2. Edit the new file and replace both `/path/to/floccus-safari-sync` placeholders with the absolute path to this directory
+3. Load the job:
+   ```bash
+   cp com.$(whoami).floccus-safari-sync.plist ~/Library/LaunchAgents/
+   launchctl load ~/Library/LaunchAgents/com.$(whoami).floccus-safari-sync.plist
+   ```
 
 Output is logged to `sync.log` in this directory. To change the schedule, edit `StartCalendarInterval` in the plist before loading it.
 
 To unload:
 ```bash
-launchctl unload ~/Library/LaunchAgents/com.waters.bookmarks-to-safari.plist
+launchctl unload ~/Library/LaunchAgents/com.$(whoami).floccus-safari-sync.plist
+```
+
+## Running tests
+
+```bash
+uv run pytest tests/
 ```
 
 ## Files
@@ -63,9 +106,12 @@ launchctl unload ~/Library/LaunchAgents/com.waters.bookmarks-to-safari.plist
 | File | Purpose |
 |---|---|
 | `sync_to_safari.py` | Main sync script (uv inline script, no venv needed) |
-| `floccus.export.json` | floccus WebDAV connection config (contains credentials — keep private) |
+| `.env` | WebDAV credentials via env vars (create from `.env.example`) |
+| `.env.example` | Template for `.env` |
+| `floccus.export.json` | Alternative: floccus WebDAV config exported from the browser extension |
 | `run.sh` | Shell wrapper used by launchd; finds `uv` in common install locations |
-| `com.waters.bookmarks-to-safari.plist` | launchd job definition |
+| `com.user.floccus-safari-sync.plist` | launchd job template (copy and customize) |
+| `tests/` | Test suite |
 | `backups/` | Rolling backups of `Bookmarks.plist` created before each run |
 | `sync.log` | Output from scheduled runs |
 

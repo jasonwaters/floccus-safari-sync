@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd job definition for floccus-safari-sync.
+
+  Setup:
+    1. Replace YOUR_USERNAME with your macOS username (run: echo $USER)
+    2. Replace /path/to/floccus-safari-sync with the absolute path to this repo
+    3. Rename this file: com.YOUR_USERNAME.floccus-safari-sync.plist
+    4. Copy to ~/Library/LaunchAgents/ and load it:
+         cp com.YOUR_USERNAME.floccus-safari-sync.plist ~/Library/LaunchAgents/
+         launchctl load ~/Library/LaunchAgents/com.YOUR_USERNAME.floccus-safari-sync.plist
+
+  To unload:
+    launchctl unload ~/Library/LaunchAgents/com.YOUR_USERNAME.floccus-safari-sync.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.YOUR_USERNAME.floccus-safari-sync</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/path/to/floccus-safari-sync/run.sh</string>
+    </array>
+
+    <!-- Run once daily at 9:00 AM -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/path/to/floccus-safari-sync/sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>/path/to/floccus-safari-sync/sync.log</string>
+
+    <!-- Set to true to run missed jobs when the machine wakes from sleep -->
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>
