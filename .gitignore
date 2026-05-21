@@ -1,0 +1,22 @@
+# credentials — never commit these
+floccus.export.json
+.env
+
+# launchd plists with real usernames (keep only the com.user.* template)
+com.*.plist
+!com.user.floccus-safari-sync.plist
+
+# runtime output
+backups/
+sync.log
+debug.applescript
+
+# macOS
+.DS_Store
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
