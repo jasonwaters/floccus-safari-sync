@@ -1,7 +1,7 @@
-#!/usr/bin/env -S uv run
+422936#!/usr/bin/env -S uv run
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["cryptography"]
 # ///
 """
 One-way sync: floccus WebDAV XBEL → Safari Bookmarks.plist
@@ -20,6 +20,7 @@ See .env.example for a configuration template.
 """
 
 import base64
+import hashlib
 import json
 import os
 import plistlib
@@ -46,6 +47,12 @@ XBEL_BOOKMARKS_MENU = "Bookmarks Menu"
 FLOCCUS_SEPARATOR_URL = "separator.floccus.org"
 SAFARI_READING_LIST_TITLE = "com.apple.ReadingList"
 
+# floccus encrypts the bookmark file with a passphrase, uploading
+# {"ciphertext": ..., "salt": ...} instead of plain XBEL. Decryption mirrors
+# floccus's src/lib/Crypto.ts: PBKDF2-HMAC-SHA256 (the salt string used as raw
+# UTF-8 bytes), then AES-256-GCM with a 16-byte IV prepended to the ciphertext.
+FLOCCUS_PBKDF2_ITERATIONS = 250000
+FLOCCUS_IV_LENGTH = 16
 
 @dataclass
 class WebDavConfig:
@@ -53,6 +60,7 @@ class WebDavConfig:
     username: str
     password: str
     bookmark_file: str
+    passphrase: str | None = None
 
 
 # ── config ───────────────────────────────────────────────────────────────────
@@ -68,6 +76,7 @@ def load_config() -> WebDavConfig:
             username=os.environ["WEBDAV_USERNAME"],
             password=os.environ["WEBDAV_PASSWORD"],
             bookmark_file=os.environ.get("WEBDAV_BOOKMARK_FILE", "bookmarks.xbel"),
+            passphrase=os.environ.get("WEBDAV_PASSPHRASE") or None,
         )
 
     return _load_floccus_export_config()
@@ -100,6 +109,7 @@ def _load_floccus_export_config() -> WebDavConfig:
                 username=profile["username"],
                 password=profile["password"],
                 bookmark_file=profile.get("bookmark_file", "bookmarks.xbel"),
+                passphrase=profile.get("passphrase") or None,
             )
     raise RuntimeError("No WebDAV profile found in floccus.export.json")
 
@@ -112,10 +122,25 @@ def fetch_xbel(config: WebDavConfig) -> str:
     credentials = base64.b64encode(f"{config.username}:{config.password}".encode()).decode()
     request = Request(url, headers={"Authorization": f"Basic {credentials}"})
     with urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8")
+        content = response.read().decode("utf-8")
+    return _maybe_decrypt(content, config.passphrase)
 
 
 # ── parse XBEL ───────────────────────────────────────────────────────────────
+
+def _decrypt_aes_gcm(passphrase: str, ciphertext_b64: str, salt: str) -> str:
+    # Imported lazily so the module stays importable without cryptography
+    # (e.g. the pytest hook env) when no decryption is needed.
+    from cryptography.hazmat.primitives.ciphers.aead import (  # pylint: disable=import-outside-toplevel
+        AESGCM,
+    )
+
+    key = hashlib.pbkdf2_hmac(
+        "sha256", passphrase.encode(), salt.encode(), FLOCCUS_PBKDF2_ITERATIONS, dklen=32
+    )
+    buffer = base64.b64decode(ciphertext_b64)
+    iv, ciphertext = buffer[:FLOCCUS_IV_LENGTH], buffer[FLOCCUS_IV_LENGTH:]
+    return AESGCM(key).decrypt(iv, ciphertext, None).decode("utf-8")
 
 
 def parse_xbel(content: str) -> list:
@@ -135,6 +160,19 @@ def _parse_children(element) -> list:
             if bookmark:
                 items.append(bookmark)
     return items
+
+
+def _parse_encrypted_payload(content: str) -> tuple[str, str] | None:
+    """Return (ciphertext_b64, salt) if content is a floccus-encrypted blob, else None."""
+    if not content.lstrip().startswith("{"):
+        return None
+    try:
+        obj = json.loads(content)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(obj, dict) and "ciphertext" in obj and "salt" in obj:
+        return obj["ciphertext"], obj["salt"]
+    return None
 
 
 def _parse_folder(element) -> dict:
@@ -157,6 +195,19 @@ def _find_element_title(element) -> str | None:
     if title_el is None or not title_el.text:
         return None
     return title_el.text
+
+
+def _maybe_decrypt(content: str, passphrase: str | None) -> str:
+    payload = _parse_encrypted_payload(content)
+    if payload is None:
+        return content
+    if not passphrase:
+        raise RuntimeError(
+            "Bookmark file is encrypted but no passphrase is configured. "
+            "Set WEBDAV_PASSPHRASE (or the floccus profile's passphrase) to decrypt it."
+        )
+    ciphertext_b64, salt = payload
+    return _decrypt_aes_gcm(passphrase, ciphertext_b64, salt)
 
 
 def count_bookmarks(items: list) -> int:

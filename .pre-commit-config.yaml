@@ -7,7 +7,7 @@ repos:
         language: python
         pass_filenames: false
         args: [sync_to_safari.py, tests/test_sync.py]
-        additional_dependencies: ["pylint>=3.0"]
+        additional_dependencies: ["pylint>=3.0", "cryptography"]
 
       - id: pytest
         name: pytest
@@ -15,4 +15,4 @@ repos:
         language: python
         pass_filenames: false
         args: [tests/]
-        additional_dependencies: ["pytest>=8.0"]
+        additional_dependencies: ["pytest>=8.0", "cryptography"]

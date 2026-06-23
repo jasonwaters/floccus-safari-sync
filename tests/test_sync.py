@@ -5,7 +5,17 @@ Run with:  uv run pytest tests/
 """
 import unittest
 
+import base64
+import hashlib
+import json
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 from sync_to_safari import (
+    FLOCCUS_IV_LENGTH,
+    FLOCCUS_PBKDF2_ITERATIONS,
+    _maybe_decrypt,
+    _parse_encrypted_payload,
     _to_node,
     build_plist,
     count_bookmarks,
@@ -239,6 +249,52 @@ class TestExtractReadingList(unittest.TestCase):
 
     def test_returns_none_for_missing_children_key(self):
         self.assertIsNone(extract_reading_list({}))
+
+
+# ── decryption (floccus passphrase) ──────────────────────────────────────────
+
+
+def _floccus_encrypt(passphrase: str, plaintext: str, salt: str) -> str:
+    """Encrypt exactly as floccus does, to build fixtures for the decrypt tests."""
+    key = hashlib.pbkdf2_hmac(
+        "sha256", passphrase.encode(), salt.encode(), FLOCCUS_PBKDF2_ITERATIONS, dklen=32
+    )
+    iv = b"\x00" * FLOCCUS_IV_LENGTH  # fixed IV is fine for a deterministic test
+    ciphertext = AESGCM(key).encrypt(iv, plaintext.encode(), None)
+    return base64.b64encode(iv + ciphertext).decode()
+
+
+class TestMaybeDecrypt(unittest.TestCase):
+    XBEL = '<xbel><bookmark href="https://example.com"><title>Example</title></bookmark></xbel>'
+
+    def test_passes_through_plain_xbel(self):
+        self.assertEqual(_maybe_decrypt(self.XBEL, None), self.XBEL)
+
+    def test_detects_encrypted_payload(self):
+        blob = json.dumps({"ciphertext": "abc", "salt": "def"})
+        self.assertEqual(_parse_encrypted_payload(blob), ("abc", "def"))
+
+    def test_plain_xbel_not_treated_as_encrypted(self):
+        self.assertIsNone(_parse_encrypted_payload(self.XBEL))
+
+    def test_unrelated_json_not_treated_as_encrypted(self):
+        self.assertIsNone(_parse_encrypted_payload('{"foo": "bar"}'))
+
+    def test_raises_when_encrypted_without_passphrase(self):
+        blob = json.dumps({"ciphertext": "abc", "salt": "def"})
+        with self.assertRaises(RuntimeError):
+            _maybe_decrypt(blob, None)
+
+    def test_round_trip_decrypts(self):
+        salt = "a" * 128
+        blob = json.dumps({"ciphertext": _floccus_encrypt("hunter2", self.XBEL, salt), "salt": salt})
+        self.assertEqual(_maybe_decrypt(blob, "hunter2"), self.XBEL)
+
+    def test_round_trip_then_parses(self):
+        salt = "deadbeef"
+        blob = json.dumps({"ciphertext": _floccus_encrypt("pw", self.XBEL, salt), "salt": salt})
+        items = parse_xbel(_maybe_decrypt(blob, "pw"))
+        self.assertEqual(items[0]["url"], "https://example.com")
 
 
 if __name__ == "__main__":
